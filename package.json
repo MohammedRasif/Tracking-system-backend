@@ -1,0 +1,53 @@
+{
+  "name": "fieldtrack-backend",
+  "version": "1.0.0",
+  "description": "FieldTrack Employee GPS Tracking & Attendance System — Express.js + Prisma (PostgreSQL) Backend",
+  "license": "ISC",
+  "author": "",
+  "type": "module",
+  "main": "server.ts",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "postinstall": "prisma generate",
+    "dev": "tsx watch server.ts",
+    "typecheck": "tsc --noEmit",
+    "start": "tsx server.ts",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:push": "prisma db push",
+    "db:studio": "prisma studio",
+    "seed": "tsx prisma/seed.ts",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.0.0",
+    "@types/pg": "^8.20.0",
+    "prisma": "^7.8.0",
+    "tsx": "^4.22.4",
+    "typescript": "^6.0.3"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.8.0",
+    "@prisma/client": "^7.8.0",
+    "@types/nodemailer": "^8.0.2",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "http-status": "^2.1.0",
+    "jsonwebtoken": "^9.0.3",
+    "nodemailer": "^10.6.8",
+    "pg": "^8.22.0",
+    "socket.io": "^4.8.4",
+    "zod": "^4.6.7"
+  }
+}

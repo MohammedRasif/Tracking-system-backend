@@ -1,0 +1,27 @@
+model Attendance {
+  id              String           @id @default(uuid())
+  employeeId      String
+  employee        User             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date            String           @db.VarChar(10) // YYYY-MM-DD
+  checkInAt       DateTime?
+  checkOutAt      DateTime?
+  lastPingAt      DateTime?
+  totalMinutes    Int              @default(0)
+  checkInLat      Float?
+  checkInLng      Float?
+  checkOutLat     Float?
+  checkOutLng     Float?
+  locationAddress String?
+  checkOutAddress String?
+  gpsAccuracy     Float?
+  verified        Boolean          @default(false)
+  status          AttendanceStatus @default(ON_DUTY)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([employeeId, checkOutAt])
+  @@index([date])
+  @@index([status])
+  @@map("attendances")
+}

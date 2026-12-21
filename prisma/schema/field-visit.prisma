@@ -1,0 +1,23 @@
+model FieldVisit {
+  id           String           @id @default(uuid())
+  employeeId   String
+  employee     User             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employeeName String
+  team         String           @default("")
+  clientName   String
+  purpose      String
+  address      String
+  lat          Float
+  lng          Float
+  notes        String?
+  checkInTime  DateTime         @default(now())
+  checkOutTime DateTime?
+  status       FieldVisitStatus @default(IN_PROGRESS)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@index([employeeId])
+  @@index([team])
+  @@index([status])
+  @@map("field_visits")
+}

@@ -1,0 +1,17 @@
+model Settings {
+  id                         String   @id @default("default")
+  companyName                String   @default("FieldTrack")
+  timezone                   String   @default("Asia/Dhaka")
+  workStartTime              String   @default("09:00")
+  workEndTime                String   @default("18:00")
+  gpsIntervalSeconds         Int      @default(30)
+  minAccuracyMeters          Int      @default(50)
+  geofenceRadiusMeters       Int      @default(200)
+  offlineQueueEnabled        Boolean  @default(true)
+  requireGpsForCheckIn       Boolean  @default(true)
+  notifyManagerOnLateCheckIn Boolean  @default(true)
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+
+  @@map("settings")
+}

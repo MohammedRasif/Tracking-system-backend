@@ -1,0 +1,26 @@
+model User {
+  id               String     @id @default(uuid())
+  employeeId       String     @unique
+  name             String     @db.VarChar(255)
+  email            String     @unique
+  passwordHash     String
+  role             Role       @default(employee)
+  designation      String     @default("")
+  department       String     @default("")
+  team             String     @default("")
+  phone            String     @default("")
+  status           UserStatus @default(active)
+  isActive         Boolean    @default(true)
+  refreshTokenHash String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  attendances  Attendance[]
+  locationLogs LocationLog[]
+  fieldVisits  FieldVisit[]
+
+  @@index([role])
+  @@index([team])
+  @@index([status])
+  @@map("users")
+}

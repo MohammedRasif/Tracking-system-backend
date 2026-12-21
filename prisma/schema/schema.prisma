@@ -1,0 +1,13 @@
+// FieldTrack Prisma Schema (PostgreSQL + Prisma 7)
+// Multi-file schema directory configured via prisma.config.ts
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../../generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}

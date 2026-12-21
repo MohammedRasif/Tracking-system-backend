@@ -1,0 +1,32 @@
+model LocationLog {
+  id           String    @id @default(uuid())
+  employeeId   String
+  employee     User      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date         String    @db.VarChar(10) // YYYY-MM-DD
+  lat          Float
+  lng          Float
+  accuracy     Float?
+  speed        Float?
+  batteryLevel Int?
+  isBackground Boolean   @default(false)
+  address      String?
+  recordedAt   DateTime  @default(now())
+  queuedAt     DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([employeeId, date, recordedAt])
+  @@index([employeeId, recordedAt(sort: Desc)])
+  @@map("location_logs")
+}
+
+model GeocodeCache {
+  id        String   @id @default(uuid())
+  coordKey  String   @unique // Rounded to 4 decimals (~11m grid), e.g. "23.7925,90.4078"
+  lat       Float
+  lng       Float
+  address   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("geocode_cache")
+}

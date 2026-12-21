@@ -1,0 +1,25 @@
+// Strictly 3 roles — NO Super Admin
+enum Role {
+  admin
+  manager
+  employee
+}
+
+enum UserStatus {
+  on_duty
+  active
+  absent
+}
+
+enum AttendanceStatus {
+  ON_DUTY   @map("On Duty")
+  PRESENT   @map("Present")
+  LATE      @map("Late")
+  COMPLETED @map("Completed")
+  ABSENT    @map("Absent")
+}
+
+enum FieldVisitStatus {
+  IN_PROGRESS @map("In Progress")
+  COMPLETED   @map("Completed")
+}
