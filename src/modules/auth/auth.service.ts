@@ -170,6 +170,17 @@ export const authService = {
       };
     }
 
+    // Clean up expired OTP records automatically to keep Neon DB lean
+    await prisma.passwordOtp.deleteMany({
+      where: {
+        expiresAt: { lt: new Date() },
+        OR: [
+          { resetTokenExpiresAt: null },
+          { resetTokenExpiresAt: { lt: new Date() } },
+        ],
+      },
+    });
+
     // Invalidate previous active OTPs for this email
     await prisma.passwordOtp.updateMany({
       where: { email: normalizedEmail, used: false },

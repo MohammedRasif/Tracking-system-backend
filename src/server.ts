@@ -30,8 +30,8 @@ async function main() {
     server = http.createServer(app);
     initSocketServer(server);
 
-    registerSocketLocationHandler(async (user, payload) => {
-      const result = await locationService.recordPing(user, payload);
+    registerSocketLocationHandler(async (user, payload, ipSecurity) => {
+      const result = await locationService.recordPing(user, payload, ipSecurity);
       return { trackingActive: result.trackingActive };
     });
 

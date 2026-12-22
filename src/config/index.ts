@@ -63,6 +63,16 @@ const config = {
   googleMaps: {
     serverKey: process.env.GOOGLE_MAPS_SERVER_KEY || "",
   },
+
+  security: {
+    blockVpnEnabled: process.env.BLOCK_VPN_ENABLED !== "false",
+    allowedCountries: (process.env.ALLOWED_COUNTRIES || "")
+      .split(",")
+      .map((c) => c.trim().toUpperCase())
+      .filter(Boolean),
+    maxAllowedSpeedKmh: Number(process.env.MAX_ALLOWED_SPEED_KMH) || 180,
+    maxIpGpsMismatchKm: Number(process.env.MAX_IP_GPS_MISMATCH_KM) || 1500,
+  },
 } as const;
 
 export const assertDatabaseUrl = (): string => {

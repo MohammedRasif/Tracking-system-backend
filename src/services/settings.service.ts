@@ -10,6 +10,7 @@ export async function getSystemSettings(): Promise<Settings> {
   return prisma.settings.create({
     data: {
       id: "default",
+      gpsIntervalSeconds: 300,
     },
   });
 }

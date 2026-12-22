@@ -8,6 +8,8 @@ import {
 import { reverseGeocode } from "../../services/geocoding.service.js";
 import { createNotification } from "../../services/notification.service.js";
 import { getSystemSettings } from "../../services/settings.service.js";
+import { verifyLocationIntegrity } from "../../services/spoofCheck.service.js";
+import { IpSecurityResult } from "../../services/vpnCheck.service.js";
 import { AppError } from "../../utils/appError.js";
 import {
   formatDateInTimezone,
@@ -39,13 +41,27 @@ export const attendanceService = {
     payload: {
       lat: number;
       lng: number;
-      accuracy?: number;
+      accuracy?: number | null;
+      isMockLocation?: boolean | null;
       timestamp?: string;
-    }
+    },
+    ipSecurity?: IpSecurityResult
   ) {
     const settings = await getSystemSettings();
     const checkInAt = payload.timestamp ? new Date(payload.timestamp) : new Date();
     const date = formatDateInTimezone(checkInAt, settings.timezone);
+
+    // Anti-Fake-GPS / Mock Location / IP-region mismatch check
+    await verifyLocationIntegrity({
+      actor,
+      lat: payload.lat,
+      lng: payload.lng,
+      recordedAt: checkInAt,
+      isMockLocation: payload.isMockLocation,
+      ipSecurity,
+      actionLabel: "check-in",
+      checkTeleport: false,
+    });
 
     // Check if employee already has an open on-duty session (even from an overnight shift)
     const openSession = await prisma.attendance.findFirst({
@@ -207,8 +223,11 @@ export const attendanceService = {
       getSystemSettings(),
     ]);
 
+    const checkInTime = openSession?.checkInAt?.toISOString() ?? null;
+
     return {
       trackingActive: Boolean(openSession),
+      checkInTime,
       attendance: openSession
         ? {
             id: openSession.id,
@@ -216,7 +235,7 @@ export const attendanceService = {
             checkIn: openSession.checkInAt
               ? formatTime12h(openSession.checkInAt, settings.timezone)
               : null,
-            checkInAt: openSession.checkInAt?.toISOString() ?? null,
+            checkInAt: checkInTime,
             lastPingAt: openSession.lastPingAt?.toISOString() ?? null,
             location: openSession.locationAddress,
             status: attendanceStatusLabel[openSession.status],
@@ -235,9 +254,11 @@ export const attendanceService = {
     payload: {
       lat: number;
       lng: number;
-      accuracy?: number;
+      accuracy?: number | null;
+      isMockLocation?: boolean | null;
       timestamp?: string;
-    }
+    },
+    ipSecurity?: IpSecurityResult
   ) {
     const settings = await getSystemSettings();
     const openSession = await prisma.attendance.findFirst({
@@ -256,6 +277,18 @@ export const attendanceService = {
     }
 
     const checkOutAt = payload.timestamp ? new Date(payload.timestamp) : new Date();
+
+    // Anti-Fake-GPS / Mock Location / Teleportation check
+    await verifyLocationIntegrity({
+      actor,
+      lat: payload.lat,
+      lng: payload.lng,
+      recordedAt: checkOutAt,
+      isMockLocation: payload.isMockLocation,
+      ipSecurity,
+      actionLabel: "check-out",
+      checkTeleport: true,
+    });
     const totalMinutes = Math.max(
       0,
       Math.round((checkOutAt.getTime() - openSession.checkInAt.getTime()) / 60_000)

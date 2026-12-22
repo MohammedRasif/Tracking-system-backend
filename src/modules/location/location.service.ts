@@ -4,6 +4,8 @@ import { prisma } from "../../lib/prisma.js";
 import { broadcastLocationUpdate, SocketUser } from "../../lib/socket.js";
 import { reverseGeocode } from "../../services/geocoding.service.js";
 import { getSystemSettings } from "../../services/settings.service.js";
+import { verifyLocationIntegrity } from "../../services/spoofCheck.service.js";
+import { IpSecurityResult } from "../../services/vpnCheck.service.js";
 import { AppError } from "../../utils/appError.js";
 import {
   formatDateInTimezone,
@@ -54,20 +56,29 @@ function computeTotalDistanceKm(
 export interface LocationPingInput {
   lat: number;
   lng: number;
-  accuracy?: number;
-  speed?: number;
-  batteryLevel?: number;
+  accuracy?: number | null;
+  speed?: number | null;
+  batteryLevel?: number | null;
   isBackground?: boolean;
+  isMockLocation?: boolean | null;
+  label?: string | null;
   timestamp?: string;
 }
 
 export interface BatchPointInput extends LocationPingInput {
   timestamp: string;
-  queuedAt?: string;
+  queuedAt?: string | null;
 }
 
+const STATIONARY_THRESHOLD_KM = 0.025; // 25 meters — skip duplicate DB writes when employee hasn't moved
+const RAPID_PING_MIN_MOVE_KM = 0.1; // 100 meters — ignore rapid duplicate pings unless clearly moving
+
 export const locationService = {
-  async recordPing(actor: SocketUser, payload: LocationPingInput) {
+  async recordPing(
+    actor: SocketUser,
+    payload: LocationPingInput,
+    ipSecurity?: IpSecurityResult
+  ) {
     // Only track while employee has an open Check-In (until explicit Check-Out)
     const openSession = await prisma.attendance.findFirst({
       where: {
@@ -85,8 +96,95 @@ export const locationService = {
 
     const settings = await getSystemSettings();
     const recordedAt = payload.timestamp ? new Date(payload.timestamp) : new Date();
+
+    // Anti-Fake-GPS / Mock Location / Teleportation / IP-mismatch check
+    await verifyLocationIntegrity({
+      actor,
+      lat: payload.lat,
+      lng: payload.lng,
+      recordedAt,
+      isMockLocation: payload.isMockLocation,
+      ipSecurity,
+      actionLabel: "GPS ping",
+      checkTeleport: true,
+    });
+
     const date = formatDateInTimezone(recordedAt, settings.timezone);
-    const address = await reverseGeocode(payload.lat, payload.lng);
+
+    // Free-Tier DB Saver: check employee's latest saved point today before writing a new row
+    const lastLog = await prisma.locationLog.findFirst({
+      where: { employeeId: actor.id, date },
+      orderBy: { recordedAt: "desc" },
+    });
+
+    if (lastLog) {
+      const movedKm = haversineDistanceKm(
+        lastLog.lat,
+        lastLog.lng,
+        payload.lat,
+        payload.lng
+      );
+      const elapsedSeconds =
+        (recordedAt.getTime() - lastLog.recordedAt.getTime()) / 1000;
+      const minIntervalSec = Math.max(
+        30,
+        Math.floor(settings.gpsIntervalSeconds * 0.5)
+      );
+
+      const isStationary = movedKm < STATIONARY_THRESHOLD_KM;
+      const isTooSoonWithoutBigMove =
+        elapsedSeconds >= 0 &&
+        elapsedSeconds < minIntervalSec &&
+        movedKm < RAPID_PING_MIN_MOVE_KM;
+
+      if (isStationary || isTooSoonWithoutBigMove) {
+        // Update live heartbeat timestamp & broadcast live status WITHOUT bloating location_logs table
+        await prisma.attendance.update({
+          where: { id: openSession.id },
+          data: { lastPingAt: recordedAt },
+        });
+
+        const existingAddress =
+          lastLog.address || `${lastLog.lat.toFixed(5)}, ${lastLog.lng.toFixed(5)}`;
+
+        broadcastLocationUpdate(actor.team, {
+          employeeId: actor.employeeId,
+          userId: actor.id,
+          name: actor.name,
+          team: actor.team,
+          lat: payload.lat,
+          lng: payload.lng,
+          accuracy: payload.accuracy ?? null,
+          speed: payload.speed ?? null,
+          batteryLevel: payload.batteryLevel ?? null,
+          isBackground: Boolean(payload.isBackground),
+          address: existingAddress,
+          status: UserStatus.on_duty,
+          updatedAt: recordedAt.toISOString(),
+        });
+
+        return {
+          trackingActive: true as const,
+          skippedDuplicate: true as const,
+          location: {
+            id: lastLog.id,
+            lat: payload.lat,
+            lng: payload.lng,
+            label: existingAddress,
+            address: existingAddress,
+            accuracy: payload.accuracy ?? null,
+            speed: payload.speed ?? null,
+            batteryLevel: payload.batteryLevel ?? null,
+            isBackground: Boolean(payload.isBackground),
+            timestamp: recordedAt.toISOString(),
+            recordedAt: recordedAt.toISOString(),
+          },
+        };
+      }
+    }
+
+    const address =
+      payload.label?.trim() || (await reverseGeocode(payload.lat, payload.lng));
 
     const log = await prisma.$transaction(async (tx) => {
       const created = await tx.locationLog.create({
@@ -134,15 +232,37 @@ export const locationService = {
         id: log.id,
         lat: log.lat,
         lng: log.lng,
+        label: address,
         address,
         accuracy: log.accuracy,
+        speed: log.speed,
+        batteryLevel: log.batteryLevel,
         isBackground: log.isBackground,
+        timestamp: log.recordedAt.toISOString(),
         recordedAt: log.recordedAt.toISOString(),
       },
     };
   },
 
-  async batchSync(actor: SocketUser, points: BatchPointInput[]) {
+  async batchSync(
+    actor: SocketUser,
+    points: BatchPointInput[],
+    ipSecurity?: IpSecurityResult
+  ) {
+    // Block if any queued point was captured using a Mock Location app
+    if (points.some((pt) => pt.isMockLocation === true)) {
+      await verifyLocationIntegrity({
+        actor,
+        lat: points[0]!.lat,
+        lng: points[0]!.lng,
+        recordedAt: new Date(points[0]!.timestamp),
+        isMockLocation: true,
+        ipSecurity,
+        actionLabel: "offline batch sync",
+        checkTeleport: false,
+      });
+    }
+
     const settings = await getSystemSettings();
 
     // Sort offline-queued points chronologically
@@ -184,11 +304,28 @@ export const locationService = {
       };
     }
 
+    // Free-Tier DB Saver: drop consecutive stationary points (< 25m apart) while always keeping first & last point
+    const compactPoints: BatchPointInput[] = [];
+    for (let i = 0; i < validPoints.length; i++) {
+      const pt = validPoints[i]!;
+      const isFirst = i === 0;
+      const isLast = i === validPoints.length - 1;
+      if (isFirst || isLast) {
+        compactPoints.push(pt);
+        continue;
+      }
+      const prev = compactPoints[compactPoints.length - 1]!;
+      const movedKm = haversineDistanceKm(prev.lat, prev.lng, pt.lat, pt.lng);
+      if (movedKm >= STATIONARY_THRESHOLD_KM) {
+        compactPoints.push(pt);
+      }
+    }
+
     // Reverse-geocode unique grid stops across the offline batch (capped to keep sync fast)
     const resolvedByKey = new Map<string, string>();
     const uniqueStops = new Map<string, { lat: number; lng: number }>();
 
-    for (const pt of validPoints) {
+    for (const pt of compactPoints) {
       const key = `${pt.lat.toFixed(4)},${pt.lng.toFixed(4)}`;
       if (!uniqueStops.has(key)) {
         uniqueStops.set(key, { lat: pt.lat, lng: pt.lng });
@@ -215,14 +352,14 @@ export const locationService = {
       resolvedByKey.set(key, addr);
     }
 
-    const latestPoint = validPoints[validPoints.length - 1]!;
+    const latestPoint = compactPoints[compactPoints.length - 1]!;
     const latestKey = `${latestPoint.lat.toFixed(4)},${latestPoint.lng.toFixed(4)}`;
     const latestAddress =
       resolvedByKey.get(latestKey) ||
       (await reverseGeocode(latestPoint.lat, latestPoint.lng));
     resolvedByKey.set(latestKey, latestAddress);
 
-    const rows = validPoints.map((pt) => {
+    const rows = compactPoints.map((pt) => {
       const recordedAt = new Date(pt.timestamp);
       const key = `${pt.lat.toFixed(4)},${pt.lng.toFixed(4)}`;
       return {
@@ -234,7 +371,7 @@ export const locationService = {
         speed: pt.speed ?? null,
         batteryLevel: pt.batteryLevel ?? null,
         isBackground: pt.isBackground ?? true,
-        address: resolvedByKey.get(key) ?? null,
+        address: pt.label?.trim() || resolvedByKey.get(key) || null,
         recordedAt,
         queuedAt: pt.queuedAt ? new Date(pt.queuedAt) : new Date(),
       };
@@ -320,6 +457,12 @@ export const locationService = {
     return employees.map((emp) => {
       const latestLoc = emp.locationLogs[0];
       const latestAtt = emp.attendances[0];
+      const trackingActive = Boolean(latestAtt && !latestAtt.checkOutAt);
+      const liveStatus: "on_duty" | "active" | "offline" = trackingActive
+        ? "on_duty"
+        : latestAtt
+        ? "active"
+        : "offline";
 
       return {
         id: emp.id,
@@ -327,15 +470,18 @@ export const locationService = {
         name: emp.name,
         designation: emp.designation,
         team: emp.team,
-        status: emp.status,
+        status: liveStatus,
         attendanceStatus: latestAtt
           ? attendanceStatusLabel[latestAtt.status]
           : "Absent",
-        trackingActive: Boolean(latestAtt && !latestAtt.checkOutAt),
+        trackingActive,
         location: latestLoc
           ? {
               lat: latestLoc.lat,
               lng: latestLoc.lng,
+              label:
+                latestLoc.address ||
+                `${latestLoc.lat.toFixed(5)}, ${latestLoc.lng.toFixed(5)}`,
               address:
                 latestLoc.address ||
                 `${latestLoc.lat.toFixed(5)}, ${latestLoc.lng.toFixed(5)}`,
@@ -425,6 +571,26 @@ export const locationService = {
     });
 
     const totalDistanceKm = computeTotalDistanceKm(logs);
+    const isStillOnDuty = Boolean(attendance && !attendance.checkOutAt);
+
+    // Fill any missing street addresses from PostgreSQL geocode_cache (zero external API delay)
+    const missingKeys = Array.from(
+      new Set(
+        logs
+          .filter((l) => !l.address)
+          .map((l) => `${l.lat.toFixed(4)},${l.lng.toFixed(4)}`)
+      )
+    );
+    const cachedAddresses = new Map<string, string>();
+    if (missingKeys.length > 0) {
+      const cacheRows = await prisma.geocodeCache.findMany({
+        where: { coordKey: { in: missingKeys } },
+        select: { coordKey: true, address: true },
+      });
+      for (const row of cacheRows) {
+        cachedAddresses.set(row.coordKey, row.address);
+      }
+    }
 
     return {
       date: attendance?.date || date,
@@ -433,7 +599,8 @@ export const locationService = {
         totalPoints: logs.length,
         backgroundPoints: logs.filter((l) => l.isBackground).length,
         totalDistanceKm,
-        trackingActive: Boolean(attendance && !attendance.checkOutAt),
+        isStillOnDuty,
+        trackingActive: isStillOnDuty,
         checkIn: attendance?.checkInAt
           ? formatTime12h(attendance.checkInAt, settings.timezone)
           : null,
@@ -445,18 +612,28 @@ export const locationService = {
           : "0h 0m",
         status: attendance ? attendanceStatusLabel[attendance.status] : "Absent",
       },
-      points: logs.map((log, idx) => ({
-        index: idx + 1,
-        time: formatTime12h(log.recordedAt, settings.timezone),
-        lat: log.lat,
-        lng: log.lng,
-        label: log.address || `${log.lat.toFixed(5)}, ${log.lng.toFixed(5)}`,
-        accuracy: log.accuracy,
-        speed: log.speed,
-        batteryLevel: log.batteryLevel,
-        isBackground: log.isBackground,
-        recordedAt: log.recordedAt.toISOString(),
-      })),
+      points: logs.map((log, idx) => {
+        const key = `${log.lat.toFixed(4)},${log.lng.toFixed(4)}`;
+        const resolvedLabel =
+          log.address ||
+          cachedAddresses.get(key) ||
+          `${log.lat.toFixed(5)}, ${log.lng.toFixed(5)}`;
+        const iso = log.recordedAt.toISOString();
+
+        return {
+          index: idx + 1,
+          lat: log.lat,
+          lng: log.lng,
+          label: resolvedLabel,
+          time: formatTime12h(log.recordedAt, settings.timezone),
+          timestamp: iso,
+          recordedAt: iso,
+          accuracy: log.accuracy,
+          speed: log.speed,
+          batteryLevel: log.batteryLevel,
+          isBackground: log.isBackground,
+        };
+      }),
     };
   },
 };

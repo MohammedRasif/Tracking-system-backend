@@ -13,8 +13,8 @@ rootApp.use(app);
 const server = http.createServer(rootApp);
 
 initSocketServer(server);
-registerSocketLocationHandler(async (user, payload) => {
-  const result = await locationService.recordPing(user, payload);
+registerSocketLocationHandler(async (user, payload, ipSecurity) => {
+  const result = await locationService.recordPing(user, payload, ipSecurity);
   return { trackingActive: result.trackingActive };
 });
 

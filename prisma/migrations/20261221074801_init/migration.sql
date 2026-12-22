@@ -51,7 +51,6 @@ CREATE TABLE "field_visits" (
     "status" "FieldVisitStatus" NOT NULL DEFAULT 'In Progress',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
-
     CONSTRAINT "field_visits_pkey" PRIMARY KEY ("id")
 );
 

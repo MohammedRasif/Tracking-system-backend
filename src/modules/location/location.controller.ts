@@ -5,7 +5,11 @@ import { locationService } from "./location.service.js";
 
 export const locationController = {
   ping: catchAsync(async (req: Request, res: Response) => {
-    const result = await locationService.recordPing(req.user!, req.body);
+    const result = await locationService.recordPing(
+      req.user!,
+      req.body,
+      req.ipSecurity
+    );
 
     if (!result.trackingActive) {
       // Tells the phone's background foreground-service to stop tracking immediately
@@ -25,7 +29,11 @@ export const locationController = {
   }),
 
   batchSync: catchAsync(async (req: Request, res: Response) => {
-    const result = await locationService.batchSync(req.user!, req.body.points);
+    const result = await locationService.batchSync(
+      req.user!,
+      req.body.points,
+      req.ipSecurity
+    );
     res.status(httpStatus.OK).json({
       success: true,
       synced: result.synced,

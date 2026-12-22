@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireRole } from "../../middlewares/auth.js";
+import { blockVpn } from "../../middlewares/blockVpn.js";
 import {
   forgotPasswordLimiter,
   loginLimiter,
@@ -17,7 +18,13 @@ import {
 const router = Router();
 
 // Strictly NO /register route — accounts are pre-created in DB via seed or Admin entry
-router.post("/login", loginLimiter, validate({ body: loginSchema }), authController.login);
+router.post(
+  "/login",
+  loginLimiter,
+  blockVpn("login"),
+  validate({ body: loginSchema }),
+  authController.login
+);
 router.post("/refresh", authController.refresh);
 router.post("/logout", requireRole(), authController.logout);
 router.get("/me", requireRole(), authController.me);

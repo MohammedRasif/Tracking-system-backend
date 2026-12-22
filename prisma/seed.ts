@@ -10,17 +10,19 @@ async function seed() {
 
   const saltRounds = config.bcryptSaltRounds;
 
-  // 1. Seed singleton Settings document
+  // 1. Seed singleton Settings document (5-minute GPS interval for Free-Tier DB efficiency)
   await prisma.settings.upsert({
     where: { id: "default" },
-    update: {},
+    update: {
+      gpsIntervalSeconds: 300,
+    },
     create: {
       id: "default",
       companyName: "FieldTrack",
       timezone: "Asia/Dhaka",
       workStartTime: "09:00",
       workEndTime: "18:00",
-      gpsIntervalSeconds: 30,
+      gpsIntervalSeconds: 300,
       minAccuracyMeters: 50,
       geofenceRadiusMeters: 200,
       offlineQueueEnabled: true,

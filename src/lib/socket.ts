@@ -3,6 +3,8 @@ import { JwtPayload } from "jsonwebtoken";
 import { Server, Socket } from "socket.io";
 import { Role } from "../../generated/prisma/enums.js";
 import config, { isOriginAllowed } from "../config/index.js";
+import { createNotification } from "../services/notification.service.js";
+import { checkIpSecurity, IpSecurityResult } from "../services/vpnCheck.service.js";
 import { prisma } from "./prisma.js";
 import { jwtUtils } from "../utils/jwt.js";
 
@@ -45,12 +47,15 @@ type LocationUpdateHandler = (
   payload: {
     lat: number;
     lng: number;
-    accuracy?: number;
-    speed?: number;
-    batteryLevel?: number;
+    accuracy?: number | null;
+    speed?: number | null;
+    batteryLevel?: number | null;
     isBackground?: boolean;
+    isMockLocation?: boolean | null;
+    label?: string | null;
     timestamp?: string;
-  }
+  },
+  ipSecurity?: IpSecurityResult
 ) => Promise<{ trackingActive: boolean }>;
 
 let ioInstance: Server | null = null;
@@ -119,6 +124,29 @@ export function initSocketServer(httpServer: http.Server): Server {
         return next(new Error("Unauthorized: Account inactive"));
       }
 
+      // Block VPN / Proxy connections on Socket.IO handshake
+      const rawIp =
+        (socket.handshake.headers["x-vercel-forwarded-for"] as string) ||
+        (socket.handshake.headers["x-forwarded-for"] as string) ||
+        socket.handshake.address ||
+        "";
+      const clientIp = rawIp.split(",")[0]?.replace(/^::ffff:/, "").trim() || "";
+      const ipSecurity = await checkIpSecurity(clientIp);
+      if (ipSecurity.isBlocked) {
+        createNotification({
+          title: "VPN Socket Connection Blocked",
+          message: `${user.name} (${user.employeeId}) attempted real-time tracking via VPN/Proxy (${ipSecurity.reason || "VPN"}, IP: ${ipSecurity.ip}).`,
+          type: "security_alert",
+          roleScope: [Role.admin, Role.manager],
+          team: user.team,
+        }).catch(() => {});
+
+        return next(
+          new Error("VPN_DETECTED: Please turn off VPN to connect to FieldTrack")
+        );
+      }
+
+      socket.data.ipSecurity = ipSecurity;
       socket.data.user = {
         id: user.id,
         employeeId: user.employeeId,
@@ -168,7 +196,11 @@ export function initSocketServer(httpServer: http.Server): Server {
 
         if (!onLocationUpdateHandler) return;
 
-        const result = await onLocationUpdateHandler(user, payload);
+        const result = await onLocationUpdateHandler(
+          user,
+          payload,
+          socket.data.ipSecurity as IpSecurityResult | undefined
+        );
         if (!result.trackingActive) {
           socket.emit("tracking:stop", {
             reason: "NOT_ON_DUTY",

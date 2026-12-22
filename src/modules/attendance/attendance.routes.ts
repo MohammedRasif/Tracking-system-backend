@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { Role } from "../../../generated/prisma/enums.js";
 import { requireRole } from "../../middlewares/auth.js";
+import { blockVpn } from "../../middlewares/blockVpn.js";
 import { validate } from "../../middlewares/validate.js";
 import { attendanceController } from "./attendance.controller.js";
 import { checkInSchema, checkOutSchema } from "./attendance.validator.js";
@@ -10,6 +11,7 @@ const router = Router();
 router.post(
   "/check-in",
   requireRole(Role.employee),
+  blockVpn("check-in"),
   validate({ body: checkInSchema }),
   attendanceController.checkIn
 );
@@ -24,6 +26,7 @@ router.get(
 router.post(
   "/check-out",
   requireRole(Role.employee),
+  blockVpn("check-out"),
   validate({ body: checkOutSchema }),
   attendanceController.checkOut
 );

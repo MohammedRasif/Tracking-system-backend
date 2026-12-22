@@ -4,7 +4,7 @@ model Settings {
   timezone                   String   @default("Asia/Dhaka")
   workStartTime              String   @default("09:00")
   workEndTime                String   @default("18:00")
-  gpsIntervalSeconds         Int      @default(30)
+  gpsIntervalSeconds         Int      @default(300) // 5 minutes (Free-tier friendly)
   minAccuracyMeters          Int      @default(50)
   geofenceRadiusMeters       Int      @default(200)
   offlineQueueEnabled        Boolean  @default(true)

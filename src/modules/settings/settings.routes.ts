@@ -21,7 +21,7 @@ const updateSettingsSchema = z.object({
     .string()
     .regex(/^\d{2}:\d{2}$/, "Use HH:MM format (e.g. 18:00)")
     .optional(),
-  gpsIntervalSeconds: z.number().int().min(5).max(600).optional(),
+  gpsIntervalSeconds: z.number().int().min(30).max(1800).optional(),
   minAccuracyMeters: z.number().int().min(5).max(500).optional(),
   geofenceRadiusMeters: z.number().int().min(20).max(5000).optional(),
   offlineQueueEnabled: z.boolean().optional(),

@@ -5,7 +5,11 @@ import { attendanceService } from "./attendance.service.js";
 
 export const attendanceController = {
   checkIn: catchAsync(async (req: Request, res: Response) => {
-    const result = await attendanceService.checkIn(req.user!, req.body);
+    const result = await attendanceService.checkIn(
+      req.user!,
+      req.body,
+      req.ipSecurity
+    );
     res.status(httpStatus.OK).json({
       success: true,
       attendance: result.attendance,
@@ -22,7 +26,11 @@ export const attendanceController = {
   }),
 
   checkOut: catchAsync(async (req: Request, res: Response) => {
-    const result = await attendanceService.checkOut(req.user!, req.body);
+    const result = await attendanceService.checkOut(
+      req.user!,
+      req.body,
+      req.ipSecurity
+    );
     res.status(httpStatus.OK).json({
       success: true,
       attendance: result.attendance,
